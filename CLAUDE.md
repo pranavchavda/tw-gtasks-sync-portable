@@ -36,12 +36,13 @@ Three-layer indirection, each layer exists for one specific reason:
 
 2. **`tw_gtasks_sync_wrapper.py`** — the reason this repo exists. Before importing upstream, it:
    - Sets `SYNCALL_SKIP_DEPS_CHECK=1` and rewrites `sys.argv[0]` so upstream sees its expected program name.
-   - Calls `_apply_syncall_runtime_patches()`, which monkey-patches `syncall.app_utils` in two places:
-     - `inform_about_app_extras` → no-op. Upstream's extras-check produces false negatives when deps are present; this silences it.
-     - `get_resolution_strategy` → replacement that, for `RecencyRS` subclasses, injects `date_getter_A`/`date_getter_B` wrapped in `_normalize_dt_for_compare`. This is a fix for upstream crashing when comparing tz-aware (Google) vs tz-naive (Taskwarrior) datetimes — both sides are coerced to naive UTC before comparison.
+   - Calls `_apply_syncall_runtime_patches()`, which monkey-patches three upstream functions:
+     - `syncall.app_utils.inform_about_app_extras` → no-op. Upstream's extras-check produces false negatives when deps are present; this silences it.
+     - `syncall.app_utils.get_resolution_strategy` → replacement that, for `RecencyRS` subclasses, injects `date_getter_A`/`date_getter_B` wrapped in `_normalize_dt_for_compare`. Fix for upstream crashing when comparing tz-aware (Google) vs tz-naive (Taskwarrior) datetimes — both sides are coerced to naive UTC before comparison.
+     - `syncall.tw_gtasks_utils.convert_tw_to_gtask` → wrapper that forwards to the original, then copies `tw_item["due"]` (if present) into the returned gtask as an RFC-3339 string via `GTasksSide.format_datetime`. Upstream's `convert_tw_to_gtask` never writes the `due` field, so without this patch TW due dates are silently dropped on every TW→Google insert/update.
    - Only *after* patching does it `from syncall.scripts.tw_gtasks_sync import main` and call it.
 
-   Any change to the patch logic must keep the import-order invariant: `app_utils` must be patched before `tw_gtasks_sync` reads from it. If upstream is bumped past `1.8.6`, verify the patched names still exist and still have the same signatures.
+   Any change to the patch logic must keep the import-order invariant: `app_utils` and `tw_gtasks_utils` must be patched before `syncall.scripts.tw_gtasks_sync` is imported (it binds `convert_tw_to_gtask` into its own namespace at import time). If upstream is bumped past `1.8.6`, verify all three patched names still exist and still have the same signatures.
 
 3. **Upstream `syncall`** — does the actual sync. Not vendored; pinned in `requirements.txt`.
 

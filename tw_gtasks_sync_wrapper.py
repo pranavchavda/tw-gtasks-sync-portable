@@ -16,7 +16,9 @@ def _normalize_dt_for_compare(dt: datetime) -> datetime:
 
 def _apply_syncall_runtime_patches() -> None:
     import syncall.app_utils as app_utils
+    import syncall.tw_gtasks_utils as tw_gtasks_utils
     from item_synchronizer.resolution_strategy import RecencyRS
+    from syncall.google.gtasks_side import GTasksSide
 
     # Avoid false negatives from extras checks when dependencies are already installed.
     def _ignore_extras_check(*_args: Any, **_kwargs: Any) -> None:
@@ -42,6 +44,20 @@ def _apply_syncall_runtime_patches() -> None:
         return rs_cls()
 
     app_utils.get_resolution_strategy = _patched_get_resolution_strategy
+
+    # Upstream convert_tw_to_gtask never writes the `due` field, so TW due dates
+    # are silently dropped on insert/update. Wrap it to carry the date across.
+    _orig_convert_tw_to_gtask = tw_gtasks_utils.convert_tw_to_gtask
+
+    def _patched_convert_tw_to_gtask(tw_item: Any) -> Any:
+        gtasks_item = _orig_convert_tw_to_gtask(tw_item)
+        tw_due = tw_item.get("due") if hasattr(tw_item, "get") else None
+        if tw_due is not None:
+            due_dt = GTasksSide.parse_datetime(tw_due)
+            gtasks_item["due"] = GTasksSide.format_datetime(due_dt)
+        return gtasks_item
+
+    tw_gtasks_utils.convert_tw_to_gtask = _patched_convert_tw_to_gtask
 
 
 def main() -> int:
